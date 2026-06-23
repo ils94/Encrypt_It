@@ -50,4 +50,4 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ## Download
 
-[Download Encrypt It](https://github.com/ils94/Encrypt_It/releases/download/untagged-1aaf798a26de1c7286e8/encryptit.apk)
+[Download Encrypt It](https://github.com/ils94/Encrypt_It/releases/download/v8.1/encryptit.apk)
