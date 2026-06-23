@@ -31,6 +31,9 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -45,6 +48,7 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -80,6 +84,10 @@ public class MainActivity extends AppCompatActivity {
     private static int tapCount = 0;
     private static long lastTapTime = 0;
     private static final long TRIPLE_TAP_TIMEOUT = 1000;
+
+    private boolean pendingDecryptAfterUnlock = false;
+    private boolean pendingFileDecryptAfterUnlock = false;
+    private Uri pendingFileUri = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -158,10 +166,10 @@ public class MainActivity extends AppCompatActivity {
             pendingEncrypt = false;
 
             if (runtimePrivateKey != null) {
-                // Descriptografa imediatamente
                 promptForSaveLocationAndDecrypt(pendingSourceUri);
             } else {
-                // Senão, pede senha primeiro
+                pendingFileDecryptAfterUnlock = true;
+                pendingFileUri = fileUri;
                 promptForPasswordToDecrypt();
             }
         }
@@ -174,11 +182,10 @@ public class MainActivity extends AppCompatActivity {
 
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("*/*"); // Ou use o tipo do arquivo original
+        intent.setType("*/*");
         intent.putExtra(Intent.EXTRA_TITLE, decryptedName);
         startActivityForResult(intent, REQUEST_DECRYPT_FILE + 100);
     }
-
 
     @SuppressLint("ClickableViewAccessibility")
     private void setupTripleTapListener() {
@@ -194,7 +201,6 @@ public class MainActivity extends AppCompatActivity {
                 lastTapTime = currentTime;
 
                 if (tapCount == 3) {
-
                     handleTripleTap();
                     tapCount = 0;
                     return true;
@@ -266,11 +272,25 @@ public class MainActivity extends AppCompatActivity {
         } else if (id == R.id.action_verify_message) {
             verifyMessage();
             return true;
+        } else if (id == R.id.action_copy_text) {
+            copyTextToClipboard();
+            return true;
         } else if (id == R.id.action_clear_message) {
             clearText();
             return true;
         }
         return super.onOptionsItemSelected(item);
+    }
+
+    private void copyTextToClipboard() {
+        String texto = messageEditText.getText().toString();
+        if (!texto.isEmpty()) {
+            ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            clipboard.setText(texto);
+            Toast.makeText(this, R.string.text_copied_to_clipboard, Toast.LENGTH_SHORT).show();
+        } else {
+            Toast.makeText(this, R.string.message_field_empty_copy, Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void pickFileToEncrypt() {
@@ -377,6 +397,15 @@ public class MainActivity extends AppCompatActivity {
                     new DecryptFileTask().execute(pendingSourceUri, uri);
                 }
                 pendingSourceUri = null;
+
+            } else if (requestCode == REQUEST_EXPORT_KEYS) {
+                exportKeysToUri(uri);
+            } else if (requestCode == REQUEST_IMPORT_KEYS) {
+                importKeysFromUri(uri);
+            } else if (requestCode == REQUEST_EXPORT_CONTACTS) {
+                exportContactsToUri(uri);
+            } else if (requestCode == REQUEST_IMPORT_CONTACTS) {
+                importContactsFromUri(uri);
             }
         } catch (Exception e) {
             e.printStackTrace();
@@ -414,6 +443,103 @@ public class MainActivity extends AppCompatActivity {
             e.printStackTrace();
         }
         return -1;
+    }
+
+    private void exportKeysToUri(Uri uri) {
+        try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+            JSONObject json = new JSONObject();
+            json.put("publicKey", prefs.getString("myPublicKey", ""));
+            json.put("encryptedPrivateKey", prefs.getString("encryptedPrivateKey", ""));
+            if (out != null) {
+                out.write(json.toString().getBytes(StandardCharsets.UTF_8));
+                Toast.makeText(this, R.string.keys_exported, Toast.LENGTH_SHORT).show();
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+            Toast.makeText(this, R.string.export_failed, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void importKeysFromUri(Uri uri) {
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) return;
+            String jsonStr = readStreamFully(in);
+            JSONObject json = new JSONObject(jsonStr);
+
+            String pubKey = json.getString("publicKey");
+            String encPrivKey = json.getString("encryptedPrivateKey");
+
+            if (pubKey.isEmpty() || encPrivKey.isEmpty()) {
+                throw new Exception("Invalid keys file");
+            }
+
+            prefs.edit()
+                    .putString("myPublicKey", pubKey)
+                    .putString("encryptedPrivateKey", encPrivKey)
+                    .apply();
+
+            byte[] pubBytes = Base64.decode(pubKey, Base64.DEFAULT);
+            X509EncodedKeySpec spec = new X509EncodedKeySpec(pubBytes);
+            KeyFactory kf = KeyFactory.getInstance("RSA");
+            keyPair = new KeyPair(kf.generatePublic(spec), null);
+            runtimePrivateKey = null;
+
+            Toast.makeText(this, R.string.keys_imported, Toast.LENGTH_SHORT).show();
+            if (prefs.contains("encryptedPrivateKey")) {
+                promptForPasswordToDecrypt();
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+            Toast.makeText(this, R.string.import_failed, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void exportContactsToUri(Uri uri) {
+        try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+            JSONObject json = new JSONObject();
+            for (Map.Entry<String, String> entry : contacts.entrySet()) {
+                json.put(entry.getKey(), entry.getValue());
+            }
+            if (out != null) {
+                out.write(json.toString().getBytes(StandardCharsets.UTF_8));
+                Toast.makeText(this, R.string.contacts_exported, Toast.LENGTH_SHORT).show();
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+            Toast.makeText(this, R.string.export_failed, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void importContactsFromUri(Uri uri) {
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) return;
+            String jsonStr = readStreamFully(in);
+            JSONObject json = new JSONObject(jsonStr);
+
+            SharedPreferences.Editor editor = prefs.edit();
+            for (Iterator<String> it = json.keys(); it.hasNext(); ) {
+                String key = it.next();
+                String value = json.getString(key);
+                contacts.put(key, value);
+                editor.putString(key, value);
+            }
+            editor.apply();
+            updateAutoComplete();
+            Toast.makeText(this, R.string.contacts_imported, Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            e.printStackTrace();
+            Toast.makeText(this, R.string.import_failed, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private String readStreamFully(InputStream in) throws Exception {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        byte[] data = new byte[4096];
+        int n;
+        while ((n = in.read(data)) != -1) {
+            buffer.write(data, 0, n);
+        }
+        return buffer.toString("UTF-8");
     }
 
     @SuppressLint("StaticFieldLeak")
@@ -602,7 +728,6 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-
     private void initializeKeys() {
         if (prefs.contains("myPublicKey") && prefs.contains("encryptedPrivateKey")) {
             try {
@@ -697,11 +822,28 @@ public class MainActivity extends AppCompatActivity {
                         runtimePrivateKey = decryptPrivateKey(password);
                         keyPair = new KeyPair(keyPair.getPublic(), runtimePrivateKey);
                         Toast.makeText(this, R.string.prompt_for_password_to_decrypt_toast_1, Toast.LENGTH_SHORT).show();
+
+                        if (pendingDecryptAfterUnlock) {
+                            pendingDecryptAfterUnlock = false;
+                            decryptMessage();
+                        }
+                        if (pendingFileDecryptAfterUnlock) {
+                            pendingFileDecryptAfterUnlock = false;
+                            if (pendingFileUri != null) {
+                                promptForSaveLocationAndDecrypt(pendingFileUri);
+                                pendingFileUri = null;
+                            }
+                        }
                     } catch (Exception e) {
                         e.printStackTrace();
                         Toast.makeText(this, R.string.prompt_for_password_to_decrypt_toast_2, Toast.LENGTH_LONG).show();
                         promptForPasswordToDecrypt();
                     }
+                })
+                .setNegativeButton(R.string.cancel_button, (dialog, which) -> {
+                    pendingDecryptAfterUnlock = false;
+                    pendingFileDecryptAfterUnlock = false;
+                    pendingFileUri = null;
                 })
                 .setCancelable(false)
                 .show();
@@ -769,10 +911,11 @@ public class MainActivity extends AppCompatActivity {
     private void decryptMessage() {
         if (runtimePrivateKey == null) {
             Toast.makeText(this, "Private key not unlocked yet", Toast.LENGTH_SHORT).show();
-
             if (prefs.contains("encryptedPrivateKey")) {
+                pendingDecryptAfterUnlock = true;
                 promptForPasswordToDecrypt();
             }
+            return;
         }
 
         try {

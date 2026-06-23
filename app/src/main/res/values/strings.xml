@@ -106,4 +106,15 @@
     <string name="save_button">NO</string>
     <string name="share_button">YES</string>
 
+    <string name="keys_exported">Keys exported successfully</string>
+    <string name="export_failed">Export failed</string>
+    <string name="keys_imported">Keys imported. Unlock the private key.</string>
+    <string name="import_failed">Import failed</string>
+    <string name="contacts_exported">Contacts exported</string>
+    <string name="contacts_imported">Contacts imported</string>
+
+    <string name="action_copy_text">Copy Text</string>
+    <string name="text_copied_to_clipboard">Text copied to clipboard</string>
+    <string name="message_field_empty_copy">The message field is empty</string>
+
 </resources>

@@ -105,4 +105,15 @@
     <string name="encryption_complete_message">Compartilhar arquivo via Intent?</string>
     <string name="save_button">NÃO</string>
     <string name="share_button">SIM</string>
+
+    <string name="keys_exported">Chaves exportadas com sucesso</string>
+    <string name="export_failed">Falha na exportação</string>
+    <string name="keys_imported">Chaves importadas. Desbloqueie a chave privada.</string>
+    <string name="import_failed">Falha na importação</string>
+    <string name="contacts_exported">Contatos exportados</string>
+    <string name="contacts_imported">Contatos importados</string>
+
+    <string name="action_copy_text">Copiar Texto</string>
+    <string name="text_copied_to_clipboard">Texto copiado para a área de transferência</string>
+    <string name="message_field_empty_copy">O campo de mensagem está vazio</string>
 </resources>

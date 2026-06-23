@@ -4,6 +4,7 @@
     <option name="MigrateToGradleLocalJavaHome">
       <set>
         <option value="/var/home/Igor/AndroidStudioProjects/EncryptIt" />
+        <option value="$PROJECT_DIR$" />
       </set>
     </option>
   </component>
